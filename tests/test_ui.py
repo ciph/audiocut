@@ -292,6 +292,21 @@ class WindowTest(unittest.TestCase):
 
     def test_frameless_window_controls_drag_and_resize(self):
         window = self.window
+        self.assertEqual(window.brand.text(), "AudioCut")
+        self.assertEqual(window.windowTitle(), "AudioCut")
+        def check_corners():
+            image = window.grab().toImage()
+            self.assertTrue(window.mask().isEmpty())
+            size = round(16 * image.devicePixelRatio())
+            for right, bottom in ((False, False), (True, False), (False, True), (True, True)):
+                def alpha(x, y):
+                    return image.pixelColor(image.width()-1-x if right else x,
+                                            image.height()-1-y if bottom else y).alpha()
+                self.assertEqual(alpha(0, 0), 0)
+                self.assertEqual(alpha(size//2, size//2), 255)
+                self.assertGreater(sum(0 < alpha(x, y) < 255 for x in range(size)
+                                       for y in range(size)), size//2)
+        check_corners()
         self.assertTrue(window.windowFlags() & Qt.WindowType.FramelessWindowHint)
         handle = window.windowHandle()
         with patch.object(handle, "startSystemMove", return_value=True) as move, \
@@ -300,10 +315,10 @@ class WindowTest(unittest.TestCase):
             move.assert_called_once()
             move.reset_mock()
             for point, edges in (
-                (QPoint(1, 1), Qt.Edge.TopEdge | Qt.Edge.LeftEdge),
-                (QPoint(window.width() - 2, 1), Qt.Edge.TopEdge | Qt.Edge.RightEdge),
-                (QPoint(1, window.height() - 2), Qt.Edge.BottomEdge | Qt.Edge.LeftEdge),
-                (QPoint(window.width() - 2, window.height() - 2), Qt.Edge.BottomEdge | Qt.Edge.RightEdge),
+                (QPoint(8, 8), Qt.Edge.TopEdge | Qt.Edge.LeftEdge),
+                (QPoint(window.width() - 9, 8), Qt.Edge.TopEdge | Qt.Edge.RightEdge),
+                (QPoint(8, window.height() - 9), Qt.Edge.BottomEdge | Qt.Edge.LeftEdge),
+                (QPoint(window.width() - 9, window.height() - 9), Qt.Edge.BottomEdge | Qt.Edge.RightEdge),
                 (QPoint(1, 100), Qt.Edge.LeftEdge),
                 (QPoint(window.width() - 2, 100), Qt.Edge.RightEdge),
                 (QPoint(100, 1), Qt.Edge.TopEdge),
@@ -314,6 +329,7 @@ class WindowTest(unittest.TestCase):
             QTest.mouseClick(window.maximize_button, Qt.MouseButton.LeftButton)
             QTest.qWait(30)
             self.assertTrue(window.isMaximized())
+            self.assertEqual(window.grab().toImage().pixelColor(0, 0).alpha(), 255)
             self.assertEqual(window.maximize_button.accessibleName(), "还原窗口")
             move.assert_not_called()
             resize.reset_mock()
@@ -322,14 +338,20 @@ class WindowTest(unittest.TestCase):
             QTest.mouseDClick(window.header, Qt.MouseButton.LeftButton, pos=QPoint(80, 40))
             QTest.qWait(30)
             self.assertFalse(window.isMaximized())
+            check_corners()
             window.minimize_button.click()
             self.assertTrue(window.isMinimized())
             window.showNormal()
             window.resize(800, 530)
             QTest.qWait(30)
+            check_corners()
             before = window.header.geometry()
             window.centralWidget().verticalScrollBar().setValue(10000)
             QTest.qWait(20)
+            check_corners()
+            image = window.grab().toImage()
+            inset = round(3 * image.devicePixelRatio())
+            self.assertEqual(image.pixelColor(image.width()-inset, image.height()-inset).alpha(), 0)
             self.assertEqual(window.header.geometry(), before)
             self.assertTrue(window.close_button.isVisible())
             self.assertGreater(window.open_button.width(), 80)

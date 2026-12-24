@@ -1,0 +1,15 @@
+AudioCut • Windows x64
+本程序包含以下独立的第三方组件。可使用项目 portable/build.py 将兼容版本重新打包。
+NAudio 1.10.0 — Mark Heath and contributors, Ms-PL
+https://github.com/naudio/NAudio/tree/v1.10.0
+TagLibSharp 2.3.0 — TagLib# contributors, LGPL 2.1
+https://github.com/mono/taglib-sharp/tree/TaglibSharp-2.3.0.0
+libsndfile 1.2.2 — Erik de Castro Lopo and contributors, LGPL 2.1 or later
+https://github.com/libsndfile/libsndfile/tree/1.2.2
+Native binary from SoundFile 0.13.1 for win_amd64
+https://pypi.org/project/soundfile/0.13.1/
+https://github.com/bastibe/libsndfile-binaries
+Microsoft Visual C++ Redistributable (x64) — Microsoft Corporation.
+Source and build instructions for the application
+https://github.com/ciph/audiocut
+The library licenses below govern the respective components. Modification for personal use and reverse engineering for debugging changes to the LGPL components are permitted.

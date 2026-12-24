@@ -434,6 +434,28 @@ def export_audio(info: AudioInfo, edit: Edit, destination: str | Path, format_ke
             chapter_file.unlink(missing_ok=True)
 
 
+def export_clip(info: AudioInfo, edit: Edit, folder: Path) -> Path:
+    """Give drop targets a durable WAV path, even when a DAW references it in place."""
+    def stamp(seconds):
+        minutes, ms = divmod(int(seconds * 1000), 60_000)
+        return f"{minutes:02d}m{ms // 1000:02d}s{ms % 1000:03d}"
+
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = info.original_path.stem[:90]
+    prefix = f"{stem}_{stamp(edit.start)}-{stamp(edit.end)}"
+    number = 1
+    while True:
+        suffix = "" if number == 1 else f"_{number:02d}"
+        path = folder / f"{prefix}{suffix}.wav"
+        if not path.exists():
+            try:
+                return export_audio(info, edit, path, "wav", keep_metadata=False)
+            except (RuntimeError, FileExistsError) as exc:
+                if not isinstance(exc.__cause__ or exc, FileExistsError):
+                    raise
+        number += 1
+
+
 def render_preview(info: AudioInfo, edit: Edit, destination: str | Path) -> Path:
     return export_audio(info, edit, destination, "wav", keep_metadata=False, overwrite=True)
 

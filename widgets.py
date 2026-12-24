@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QActionGroup, QColor, QFont, QIcon, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
     QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -66,6 +66,7 @@ def curve_icon(curve, side="in"):
 
 class Waveform(QWidget):
     seekRequested = Signal(float)
+    clipRequested = Signal()
     selectionChanged = Signal(float, float)
     fadeChanged = Signal(str, float)
     curveChanged = Signal(str, str)
@@ -148,7 +149,7 @@ class Waveform(QWidget):
         start, end = self._selection()
         painter.setPen(QColor(COLORS["muted"]))
         painter.setFont(QFont("Microsoft YaHei UI", 9))
-        caption = "底部裁剪 · 顶部淡化 · 右键选曲线" if self.editing else "完整音频"
+        caption = "底部裁剪 · 顶部淡化 · 右键选曲线 · 拖出选区导出 WAV" if self.editing else "完整音频"
         painter.drawText(QRectF(28, 13, plot.width(), 22), Qt.AlignmentFlag.AlignLeft, caption)
         if self.editing:
             painter.drawText(QRectF(28, 13, plot.width(), 22), Qt.AlignmentFlag.AlignRight,
@@ -344,12 +345,20 @@ class Waveform(QWidget):
                       for handle, path in handles if stroker.createStroke(path).contains(point)]
         return min(candidates)[1] if candidates else None
 
+    def _in_selection(self, point):
+        if not self.editing or not self.edit or not self._plot().contains(point):
+            return False
+        return self._x(self.edit.start) <= point.x() <= self._x(self.edit.end)
+
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton or self._duration() <= 0:
             return super().mousePressEvent(event)
         self.setFocus()
         self._drag = self._handle_at(event.position()) or "seek"
-        if self._drag == "seek":
+        if self._drag == "seek" and self._in_selection(event.position()):
+            self._drag = "clip"
+            self._clip_press = event.position().toPoint()
+        elif self._drag == "seek":
             self.seekRequested.emit(self._time(event.position().x()))
         else:
             self._drag_selection = self._selection()
@@ -361,18 +370,27 @@ class Waveform(QWidget):
     def mouseMoveEvent(self, event):
         if self._drag_origin is not None:
             self._move_handle(event.position())
+        elif self._drag == "clip":
+            if not event.buttons() & Qt.MouseButton.LeftButton:
+                self._drag = None
+            elif (event.position().toPoint() - self._clip_press).manhattanLength() >= QApplication.startDragDistance():
+                self._drag = None
+                self.unsetCursor()
+                self.clipRequested.emit()
         elif self._drag == "seek":
             self.seekRequested.emit(self._time(event.position().x()))
         else:
             handle = self._handle_at(event.position())
-            cursor = Qt.CursorShape.SizeHorCursor if handle else Qt.CursorShape.PointingHandCursor
+            cursor = (Qt.CursorShape.SizeHorCursor if handle else Qt.CursorShape.OpenHandCursor
+                      if self._in_selection(event.position()) else Qt.CursorShape.PointingHandCursor)
             self.setCursor(cursor if self.info else Qt.CursorShape.ArrowCursor)
             tips = {"start": "左键拖动：调整保留起点", "end": "左键拖动：调整保留终点",
                     "fade_in": "左键向右拖出淡入，向左缩短至零", "fade_out": "左键向左拖出淡出，向右缩短至零"}
             side = self._curve_at(event.position())
             self.setToolTip(tips.get(handle) or
                             (("右键更换淡入曲线" if side == "in" else "右键更换淡出曲线") if side else
-                             "点击定位播放；底部方块裁剪；顶部三角淡化"))
+                             "点击定位，按住选区拖出 WAV 到文件夹或 DAW" if self._in_selection(event.position())
+                             else "点击定位播放"))
         event.accept()
 
     def _move_handle(self, point):
@@ -397,6 +415,8 @@ class Waveform(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             if self._drag_origin is not None:
                 self._move_handle(event.position())
+            elif self._drag == "clip" and (event.position().toPoint() - self._clip_press).manhattanLength() < QApplication.startDragDistance():
+                self.seekRequested.emit(self._time(self._clip_press.x()))
             self._drag = None
             self._drag_selection = None
             self._drag_origin = None
@@ -405,6 +425,9 @@ class Waveform(QWidget):
         super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and self._drag == "clip":
+            self._drag = None
+            return
         if not self.info:
             return super().keyPressEvent(event)
         target = {

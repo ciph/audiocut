@@ -54,7 +54,10 @@ QMenu::separator { height: 1px; background: @border@; margin: 3px 8px; }
 QMenu::icon { width: 32px; height: 22px; left: 6px; }
 QWidget { color: @text@; font-family: 'Microsoft YaHei UI', 'Segoe UI'; font-size: 13px; }
 QMainWindow, QDialog { background: @background@; }
-QWidget#centralWidget, QWidget#windowHeader { background: @background@; }
+QMainWindow#audioCutWindow, QScrollArea#audioCutScroll, QScrollArea#audioCutScroll > QWidget,
+QMainWindow#audioCutWindow QWidget#centralWidget, QMainWindow#audioCutWindow QWidget#windowHeader {
+    background: transparent;
+}
 QFrame#card, QFrame[card="true"], QWidget#playerCard, QWidget#editorCard, QFrame#editor {
     background: @surface@; border: 1px solid @border@; border-radius: 16px;
 }
@@ -125,6 +128,7 @@ QProgressBar::chunk { background: @accent@; border-radius: 2px; }
 QStatusBar { background: transparent; color: @muted@; font-size: 12px; }
 QToolTip { background: @text@; color: @background@; padding: 6px 9px; border: none; border-radius: 5px; }
 QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }
+QScrollArea#audioCutScroll QScrollBar:vertical { margin-bottom: 16px; }
 QScrollBar::handle:vertical { background: @scrollbar@; border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 """.replace("@ASSETS@", Path(__file__).with_name("assets").as_posix())

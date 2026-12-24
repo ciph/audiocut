@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "tests"))
-executable = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "release" / "AudioCut" / "AudioCut.exe"
+portable = root / "release" / "AudioCut.exe"
+original = root / "release" / "AudioCut" / "AudioCut.exe"
+executable = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (portable if portable.is_file() else original)
 fixtures = root / "artifacts" / "tmp"
 fixtures.mkdir(parents=True, exist_ok=True)
 fixture = fixtures / ("package-silence-" + uuid.uuid4().hex + ".wav")

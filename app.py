@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QCloseEvent, QFont, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QMimeData, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtGui import QCloseEvent, QColor, QDrag, QFont, QKeySequence, QPainter, QShortcut
 from PySide6.QtMultimedia import QAudioFormat, QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame,
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget,
 )
 
-from core import CURVES, Edit, export_audio, open_audio, probe, render_playback, render_preview, waveform
+from core import CURVES, Edit, export_audio, export_clip, open_audio, probe, render_playback, render_preview, waveform
 from theme import COLORS, apply_theme, icon
 from widgets import SaveDialog, Waveform, time_text
 
@@ -30,11 +30,13 @@ class MainWindow(QMainWindow):
     def __init__(self, compatible_audio=False, diagnostics=None):
         super().__init__()
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setObjectName("audioCutWindow")
         self.compatible_audio = compatible_audio
         self.diagnostics = diagnostics
         self.playback_cache = {}
         self.pending_playback = None
-        self.setWindowTitle("轻剪 AudioCut")
+        self.setWindowTitle("AudioCut")
         self.setWindowIcon(icon("music"))
         self.resize(980, 590)
         self.setMinimumSize(800, 530)
@@ -92,9 +94,12 @@ class MainWindow(QMainWindow):
         body = QWidget()
         body.setObjectName("centralWidget")
         scroll = QScrollArea()
+        scroll.setObjectName("audioCutScroll")
+        scroll.viewport().setAutoFillBackground(False)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         scroll.setWidget(body)
+        body.setAutoFillBackground(False)
         self.setCentralWidget(scroll)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(32, 18, 32, 20)
@@ -105,7 +110,7 @@ class MainWindow(QMainWindow):
         top.setContentsMargins(32, 24, 32, 0)
         top.setSpacing(10)
         self.setMenuWidget(self.header)
-        brand = self.brand = QLabel()
+        brand = self.brand = QLabel("AudioCut")
         brand.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         brand.setObjectName("appTitle")
         brand.setFont(QFont("Microsoft YaHei UI", 17, QFont.Weight.DemiBold))
@@ -160,6 +165,7 @@ class MainWindow(QMainWindow):
 
         self.wave = Waveform()
         self.wave.seekRequested.connect(self.seek)
+        self.wave.clipRequested.connect(self.begin_clip_drag)
         self.wave.selectionChanged.connect(self.select_range)
         self.wave.fadeChanged.connect(self.change_fade)
         self.wave.curveChanged.connect(self.change_curve)
@@ -250,7 +256,6 @@ class MainWindow(QMainWindow):
         hint = "切换到浅色主题" if dark else "切换到深色主题"
         self.theme_button.setToolTip(hint)
         self.theme_button.setAccessibleName(hint)
-        self.brand.setText(f"轻剪  <span style='color:{COLORS['muted']};font-size:13px'>AudioCut</span>")
         self.setWindowIcon(icon("music"))
         self.open_button.setIcon(icon("open"))
         self.back_button.setIcon(icon("back"))
@@ -275,7 +280,23 @@ class MainWindow(QMainWindow):
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange and hasattr(self, "maximize_button"):
+            self.update()
             self.refresh_window_controls()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        bounds = QRectF(self.rect())
+        background = QColor(COLORS["background"])
+        if self.isMaximized() or self.isFullScreen():
+            painter.fillRect(bounds, background)
+        else:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(COLORS["border"]))
+            painter.drawRoundedRect(bounds, 16, 16)
+            painter.setBrush(background)
+            painter.drawRoundedRect(bounds.adjusted(1, 1, -1, -1), 15, 15)
+        painter.end()
 
     def eventFilter(self, watched, event):
         if event.type() not in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress,
@@ -284,13 +305,15 @@ class MainWindow(QMainWindow):
         point = self.mapFromGlobal(event.globalPosition().toPoint())
         edges = Qt.Edge(0)
         if not self.isMaximized() and not self.isFullScreen():
-            if point.x() < 6:
+            corner = min(point.x(), self.width() - 1 - point.x()) < 12 and min(point.y(), self.height() - 1 - point.y()) < 12
+            edge = 12 if corner else 6
+            if point.x() < edge:
                 edges |= Qt.Edge.LeftEdge
-            elif point.x() >= self.width() - 6:
+            elif point.x() >= self.width() - edge:
                 edges |= Qt.Edge.RightEdge
-            if point.y() < 6:
+            if point.y() < edge:
                 edges |= Qt.Edge.TopEdge
-            elif point.y() >= self.height() - 6:
+            elif point.y() >= self.height() - edge:
                 edges |= Qt.Edge.BottomEdge
         if event.type() == QEvent.Type.MouseMove:
             if edges:
@@ -414,6 +437,8 @@ class MainWindow(QMainWindow):
                 self.playback_cache[key] = result
                 self.set_busy(False, "兼容播放已就绪")
                 self._set_media(result, preview, position, play)
+            elif kind == "clip":
+                self.finish_clip_drag(result)
             elif kind == "export":
                 self.set_busy(False, "已保存：" + str(result))
                 if result.resolve() == self.info.path.resolve():
@@ -439,7 +464,7 @@ class MainWindow(QMainWindow):
         channels = {1: "单声道", 2: "立体声"}.get(info.channels, f"{info.channels} 声道")
         depth = f"  ·  {info.bit_depth} bit" if info.bit_depth else ""
         self.file_detail.setText(f"{info.original_path.suffix[1:].upper()}  ·  {info.sample_rate / 1000:g} kHz  ·  {channels}{depth}")
-        self.setWindowTitle(info.original_path.name + " — 轻剪 AudioCut" + (" · 兼容播放" if self.compatible_audio else ""))
+        self.setWindowTitle(info.original_path.name + " — AudioCut" + (" · 兼容播放" if self.compatible_audio else ""))
         self.editing = False
         self.sync_fields()
         self.wave.set_audio(info, [])
@@ -675,12 +700,52 @@ class MainWindow(QMainWindow):
         self.run_job("export", export_audio, self.info, self.edit, Path(destination),
                      format_key, keep_metadata, overwrite)
 
+    def begin_clip_drag(self):
+        if self.busy or not self.info or not self.editing:
+            return
+        music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
+        if not music:
+            self.status.setText("找不到系统音乐目录，请使用保存按钮")
+            return
+        self.set_busy(True, "正在生成 WAV，按住鼠标拖到文件夹或 DAW…")
+        self.run_job("clip", export_clip, self.info, self.edit, Path(music) / "AudioCut" / "Clips")
+
+    def finish_clip_drag(self, path):
+        accepted = False
+        message = "已取消拖出"
+        try:
+            if not QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+                message = "已取消拖出，请按住鼠标直到文件准备好"
+                return
+            drag = QDrag(self)
+            mime = QMimeData()
+            mime.setUrls([QUrl.fromLocalFile(str(path))])
+            drag.setMimeData(mime)
+            self.status.setText("松开放置 WAV · Esc 取消")
+            try:
+                accepted = drag.exec(Qt.DropAction.CopyAction) == Qt.DropAction.CopyAction
+            finally:
+                drag.deleteLater()
+            if accepted:
+                self.saved_edit = self.edit
+                message = f"已拖出  {path.name}  ·  音乐\\AudioCut\\Clips"
+        finally:
+            if not accepted:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    message = f"取消后未能移除文件  {path}"
+            self.set_busy(False, message)
+
     def dragEnterEvent(self, event):
         urls = event.mimeData().urls()
         if not self.busy and len(urls) == 1 and urls[0].isLocalFile():
             event.acceptProposedAction()
 
     def dropEvent(self, event):
+        if self.busy:
+            event.ignore()
+            return
         urls = event.mimeData().urls()
         if len(urls) == 1 and urls[0].isLocalFile():
             self.open_path(Path(urls[0].toLocalFile()))
@@ -722,7 +787,7 @@ class MainWindow(QMainWindow):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="轻剪 AudioCut")
+    parser = argparse.ArgumentParser(description="AudioCut")
     parser.add_argument("--compatible-audio", action="store_true")
     parser.add_argument("--diagnose-audio", action="store_true")
     parser.add_argument("--buffer-test", action="store_true")

@@ -166,7 +166,7 @@ class BufferProbe(QObject):
 class BufferTestWindow(QWidget):
     def __init__(self, diagnostics):
         super().__init__()
-        self.setWindowTitle("轻剪 · 音频缓冲对照")
+        self.setWindowTitle("AudioCut · 音频缓冲对照")
         self.resize(680, 330)
         self.log = diagnostics
         self.probe = BufferProbe(diagnostics, parent=self)
@@ -238,7 +238,7 @@ class BufferTestWindow(QWidget):
             for button in self.play_buttons:
                 button.setEnabled(True)
             self.status.setText("准备就绪 · " + self.source_name + " · " + self.probe.device.description())
-            self.setWindowTitle(self.source_name + " — 轻剪 · 音频缓冲对照")
+            self.setWindowTitle(self.source_name + " — AudioCut · 音频缓冲对照")
         except Exception as exc:
             self.log.record("prepare_error", message=str(exc))
             self.status.setText("准备失败：" + str(exc))
