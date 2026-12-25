@@ -24,6 +24,6 @@ exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name='AudioCut',
     debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
     console=False, disable_windowed_traceback=False,
-    icon=str(root / 'assets' / 'app.ico'),
+    icon=str(root / 'assets' / 'AudioCut.ico'),
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='AudioCut')

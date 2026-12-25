@@ -36,7 +36,7 @@ def prepare():
                   "e4a80eed41dad794695f9c114432de4667d20bdfa80825aa94d159708cf29217")
     tags = fetch(NUGET + "taglibsharp/2.3.0/taglibsharp.2.3.0.nupkg",
                  "3c3f5b55988f69e0bc84dc760feb8351fef4d5c09a322d88462e683d334dfbfc")
-    sound = fetch("https://files.pythonhosted.org/packages/14/e9/6b761de83277f2f02ded7e7ea6f07828ec78e4ca55dd205b9dc/"
+    sound = fetch("https://files.pythonhosted.org/packages/14/e9/6b761de83277f2f02ded7e7ea6f07828ec78e4b229b80e4ca55dd205b9dc/"
                   "soundfile-0.13.1-py2.py3-none-win_amd64.whl",
                   "1e70a05a0626524a69e9f0f4dd2ec174b4e9567f4d8b6c11d38b5c289be36ee9")
     with zipfile.ZipFile(audio) as a, zipfile.ZipFile(tags) as t, zipfile.ZipFile(sound) as s:
@@ -68,7 +68,7 @@ def main():
     EXE.parent.mkdir(exist_ok=True)
     prepare()
     args = [str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
-            "/codepage:65001", "/warnaserror+", "/win32icon:assets/app.ico",
+            "/codepage:65001", "/warnaserror+", "/win32icon:assets/AudioCut.ico",
             "/win32manifest:portable/app.manifest", "/out:" + str(EXE),
             "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll",
             "/r:" + str(BUILD / "NAudio.dll"), "/r:" + str(BUILD / "TagLibSharp.dll")]

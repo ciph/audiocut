@@ -163,6 +163,7 @@ class _ButtonFocusStyle(QObject):
 
 def apply_theme(app, dark=False):
     if not hasattr(app, "_button_focus_style"):
+        app.setWindowIcon(QIcon(str(Path(__file__).with_name("assets") / "AudioCut.ico")))
         app._button_focus_style = _ButtonFocusStyle(app)
         app.installEventFilter(app._button_focus_style)
     if app.style().objectName().lower() != "fusion":

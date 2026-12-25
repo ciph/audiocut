@@ -37,7 +37,6 @@ class MainWindow(QMainWindow):
         self.playback_cache = {}
         self.pending_playback = None
         self.setWindowTitle("AudioCut")
-        self.setWindowIcon(icon("music"))
         self.resize(980, 590)
         self.setMinimumSize(800, 530)
         self.setAcceptDrops(True)
@@ -256,7 +255,6 @@ class MainWindow(QMainWindow):
         hint = "切换到浅色主题" if dark else "切换到深色主题"
         self.theme_button.setToolTip(hint)
         self.theme_button.setAccessibleName(hint)
-        self.setWindowIcon(icon("music"))
         self.open_button.setIcon(icon("open"))
         self.back_button.setIcon(icon("back"))
         self.save_button.setIcon(icon("save", COLORS["on_accent"]))

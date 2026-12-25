@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="AudioCut">
+  <rect x="6" y="30" width="244" height="196" rx="32" fill="#4266EA"/>
+  <rect x="26" y="50" width="204" height="116" rx="16" fill="#fff"/>
+  <g fill="none" stroke="#4266EA" stroke-width="13">
+    <circle cx="78" cy="108" r="25.5"/>
+    <circle cx="178" cy="108" r="25.5"/>
+    <path d="M78 133.5h100"/>
+  </g>
+  <path fill="#fff" d="M46 226l10-32q2.5-8 11-8h122q8.5 0 11 8l10 32z"/>
+  <g fill="#4266EA">
+    <circle cx="78" cy="206" r="7"/>
+    <circle cx="178" cy="206" r="7"/>
+  </g>
+</svg>
