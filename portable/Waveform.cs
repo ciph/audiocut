@@ -46,6 +46,7 @@ namespace AudioCut
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             Style.Label(g,"AudioCut",ui.Text,22,32,44,160,StringAlignment.Near,true);
             Style.Round(g,new RectangleF(32,147,W-64,H-323),16,ui.Surface,ui.Border);
+            if (recording != null) { DrawRecording(g); return; }
             if (file != null)
             {
                 Style.Label(g,Path.GetFileName(file.Source),ui.Text,19,32,95,W-128,StringAlignment.Near,true);

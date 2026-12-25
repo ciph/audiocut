@@ -22,6 +22,7 @@ namespace AudioCut
         internal Color Muted { get { return Tone(0x637390, 0xa5b3c8); } }
         internal Color Border { get { return Tone(0xdce3f0, 0x37445a); } }
         internal Color Accent { get { return Tone(0x4266ea, 0x8ca5ff); } }
+        internal Color Recording { get { return Tone(0xd3384a, 0xff808d); } }
         internal Color OnAccent { get { return Tone(0xffffff, 0x151922); } }
         internal Color Area { get { return Tone(0xecf1ff, 0x29334e); } }
         internal Color Fade { get { return Tone(0x008b98, 0x3ad4de); } }
@@ -110,6 +111,13 @@ namespace AudioCut
                     case "back":
                         g.DrawLine(p,-6,0,6,0); g.DrawLine(p,-6,0,-1,-5); g.DrawLine(p,-6,0,-1,5);
                         break;
+                    case "record":
+                        g.DrawEllipse(p,-7,-7,14,14);
+                        g.FillEllipse(b,-3.8f,-3.8f,7.6f,7.6f);
+                        break;
+                    case "stop":
+                        Round(g,new RectangleF(-6,-6,12,12),2.5f,color,Color.Transparent);
+                        break;
                     case "play":
                         g.FillPolygon(b,new[] {new Point(-4,-7),new Point(7,0),new Point(-4,7)});
                         break;
@@ -176,7 +184,8 @@ namespace AudioCut
             Style.Round(g, new RectangleF(.6f,.6f,w-1.2f,h-1.2f), Circle ? (h-1.2f)/2 : Math.Min(9, h/2-1),
                 bg, Primary || Flat ? Color.Transparent : style.Border);
             bool label = Text.Length > 0;
-            if (Symbol != "") Style.Icon(g, Symbol, label ? w/2 - Text.Length*6.5f-3 : w/2, h/2, fg);
+            Color symbolColor = Enabled && (Symbol == "record" || Symbol == "stop") ? style.Recording : fg;
+            if (Symbol != "") Style.Icon(g, Symbol, label ? w/2 - Text.Length*6.5f-3 : w/2, h/2, symbolColor);
             if (label) Style.Label(g, Text, Flat ? style.Accent : fg, 13, Symbol != "" ? 10 : 0, h/2, w, StringAlignment.Center);
             if (Focused && ShowFocusCues && Enabled)
                 Style.Round(g, new RectangleF(3,3,w-6,h-6), Circle ? (h-6)/2 : 7, Color.Transparent, fg);

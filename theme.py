@@ -192,6 +192,8 @@ def apply_theme(app, dark=False):
 def icon(name, color=None, size=20):
     color = color or COLORS["text"]
     shapes = {
+        "record": '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
+        "stop": '<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>',
         "minimize": '<path d="M5 12h14"/>',
         "maximize": '<rect x="5" y="5" width="14" height="14" rx="1"/>',
         "restore": '<path d="M9 5V3h12v12h-2"/><rect x="3" y="9" width="12" height="12" rx="1"/>',

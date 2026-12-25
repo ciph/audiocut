@@ -7,7 +7,9 @@ import queue
 import sys
 import tempfile
 import threading
+import time
 import uuid
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -23,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from core import CURVES, Edit, export_audio, export_clip, open_audio, probe, render_playback, render_preview, waveform
 from theme import COLORS, apply_theme, icon
+from recording import SystemRecording
 from widgets import SaveDialog, Waveform, time_text
 
 
@@ -44,6 +47,7 @@ class MainWindow(QMainWindow):
         self.edit = None
         self.editing = False
         self.busy = False
+        self.recording = None
         self.closing = False
         self.closed = False
         self.pending_media = None
@@ -122,6 +126,8 @@ class MainWindow(QMainWindow):
         self.open_button = self._button("打开音频", "open", self.choose_file)
         self.open_button.setToolTip("打开文件并自动播放 · Ctrl+O")
         top.addWidget(self.open_button)
+        self.record_button = self._button("内录", "record", self.toggle_recording)
+        top.addWidget(self.record_button)
         self.save_button = self._button("保存", "save", self.save, "primary")
         self.save_button.setIcon(icon("save", COLORS["on_accent"]))
         self.save_button.setToolTip("保存裁剪与淡入淡出效果 · Ctrl+S")
@@ -237,7 +243,7 @@ class MainWindow(QMainWindow):
         self.progress.setTextVisible(False)
         self.progress.hide()
         footer.addWidget(self.progress)
-        shortcuts = QLabel("空格 播放 / 暂停")
+        shortcuts = self.shortcut_label = QLabel("空格 播放 / 暂停")
         shortcuts.setObjectName("muted")
         footer.addWidget(shortcuts)
         layout.addLayout(footer)
@@ -341,9 +347,12 @@ class MainWindow(QMainWindow):
 
     def _shortcuts(self):
         for key, callback in (("Ctrl+O", self.choose_file), ("Ctrl+S", self.save),
+                              ("Ctrl+R", self.toggle_recording),
                               ("Ctrl+E", lambda: self.set_editing(not self.editing)),
                               ("Space", self.space), ("Home", self.restart)):
             shortcut = QShortcut(QKeySequence(key), self)
+            if key == "Ctrl+R":
+                shortcut.setAutoRepeat(False)
             shortcut.activated.connect(callback)
 
     def space(self):
@@ -371,6 +380,66 @@ class MainWindow(QMainWindow):
         if path:
             self.open_path(Path(path))
 
+    def toggle_recording(self):
+        if self.recording:
+            self.recording.stop.set()
+            self.refresh_controls()
+            return
+        if self.busy or not self.confirm_discard():
+            return
+        music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
+        if not music:
+            self.status.setText("找不到系统音乐目录")
+            return
+        self.pending_media = None
+        self.player.pause()
+        self.recording = SystemRecording(Path(music) / "AudioCut" / "Recordings")
+        self.before_record = (self.windowTitle(), self.file_detail.text(), self.clock_label.text())
+        self.wave.live = deque(maxlen=1024)
+        self.setWindowTitle("正在内录  ·  AudioCut")
+        self.filename.setText("正在连接播放设备…")
+        self.file_detail.setText("Windows 默认输出设备")
+        self.clock_label.setText("00:00.0")
+        self.set_busy(True, "只录制系统输出，不使用麦克风")
+        self.run_job("record", self.recording.run)
+
+    def _record_tick(self):
+        session = self.recording
+        if not session.device:
+            return
+        self.filename.setText("正在保存录音…" if session.stop.is_set() else "正在内录")
+        self.file_detail.setText(self.file_detail.fontMetrics().elidedText(
+            session.device, Qt.TextElideMode.ElideMiddle, self.width() - 270))
+        self.clock_label.setText(time_text(time.monotonic() - session.started, True)[:-2])
+        self.wave.live.append(session.peak)
+        session.peak = 0.0
+        self.wave.update()
+
+    def _finish_recording(self, info, error):
+        session = self.recording
+        self.recording = None
+        self.wave.live = None
+        title, detail, clock = self.before_record
+        self.setWindowTitle(title)
+        self.file_detail.setText(detail)
+        self.clock_label.setText(clock)
+        self.filename.setText(self.filename.fontMetrics().elidedText(
+            self.info.original_path.name if self.info else "", Qt.TextElideMode.ElideMiddle, self.width() - 270))
+        self.wave.update()
+        self.set_busy(False)
+        if error:
+            self.status.setText("内录失败，请检查默认播放设备与磁盘空间")
+            QMessageBox.warning(self, "系统内录", error)
+        elif not info:
+            self.status.setText("未检测到声音，未生成文件。请确认网页或播放器使用默认输出设备")
+        else:
+            self.wave_cancel.set()
+            self.wave_cancel = threading.Event()
+            self.source_id += 1
+            self.pending_open_autoplay = False
+            self.loaded(info, session.peaks)
+            self.status.setText((session.warning or "原始录音已保存到") + "  " + str(info.path))
+
     def open_path(self, path, confirm=True):
         if self.busy or (confirm and not self.confirm_discard()):
             return
@@ -397,6 +466,8 @@ class MainWindow(QMainWindow):
         self.executor.submit(run)
 
     def drain_events(self):
+        if self.recording:
+            self._record_tick()
         while True:
             try:
                 kind, token, result, error = self.events.get_nowait()
@@ -409,6 +480,9 @@ class MainWindow(QMainWindow):
                     self.close()
                 continue
             if token != self.source_id:
+                continue
+            if kind == "record":
+                self._finish_recording(result, error)
                 continue
             if error:
                 if kind == "wave":
@@ -449,7 +523,7 @@ class MainWindow(QMainWindow):
                     self.restore_source()
                     self.save_button.setText("已保存")
 
-    def loaded(self, info):
+    def loaded(self, info, recorded_peaks=None):
         self.info = info
         self.edit = Edit(0, info.duration)
         self.saved_edit = self.edit
@@ -463,13 +537,15 @@ class MainWindow(QMainWindow):
         depth = f"  ·  {info.bit_depth} bit" if info.bit_depth else ""
         self.file_detail.setText(f"{info.original_path.suffix[1:].upper()}  ·  {info.sample_rate / 1000:g} kHz  ·  {channels}{depth}")
         self.setWindowTitle(info.original_path.name + " — AudioCut" + (" · 兼容播放" if self.compatible_audio else ""))
-        self.editing = False
+        self.editing = recorded_peaks is not None
+        self.save_button.setText("保存")
         self.sync_fields()
-        self.wave.set_audio(info, [])
-        self.wave.set_edit(self.edit, False)
+        self.wave.set_audio(info, recorded_peaks if self.editing else [])
+        self.wave.set_edit(self.edit, self.editing)
         self.set_busy(False, "已打开 · 点击波形跳转，切换编辑可裁剪和淡化")
         self.set_media(info.path, False, 0, self.pending_open_autoplay)
-        self.run_job("wave", waveform, info, 1200, self.wave_cancel)
+        if recorded_peaks is None:
+            self.run_job("wave", waveform, info, 1200, self.wave_cancel)
 
     def set_media(self, path, preview, position, play):
         self.pending_playback = None
@@ -518,26 +594,35 @@ class MainWindow(QMainWindow):
 
     def set_busy(self, busy, message=None):
         self.busy = busy
-        self.progress.setVisible(busy)
+        self.progress.setVisible(busy and not self.recording)
         if message:
             self.status.setText(message)
         self.refresh_controls()
 
     def refresh_controls(self):
         loaded = self.info is not None and not self.busy
+        recording = self.recording is not None
+        self.record_button.setEnabled(not self.busy or (recording and not self.recording.stop.is_set()))
+        self.record_button.setIcon(icon("stop" if recording else "record", COLORS["danger"]))
+        self.record_button.setText("停止" if recording else "内录")
+        tip = "停止并保存内录" if recording else "录制系统声音，不使用麦克风"
+        self.record_button.setAccessibleName(tip)
+        self.record_button.setToolTip(tip + " · Ctrl+R")
+        self.shortcut_label.setText("Ctrl+R  停止内录" if recording else "空格 播放 / 暂停")
         self.open_button.setEnabled(not self.busy)
         for button in (self.play_button, self.back_button, self.save_button,
                        self.mode_button):
             button.setEnabled(loaded)
         self.wave.setEnabled(loaded)
         self.editor.setEnabled(loaded)
-        self.editor.setVisible(self.editing)
+        self.editor.setVisible(self.editing and not recording)
         self.mode_button.setChecked(self.editing)
         self.mode_button.setIcon(icon("scissors", COLORS["on_accent"] if self.editing else COLORS["muted"], 22))
         mode_hint = "编辑模式 · 点击返回播放" if self.editing else "播放模式 · 点击进入编辑"
         self.mode_button.setToolTip(mode_hint + " · Ctrl+E")
         self.mode_button.setAccessibleDescription(mode_hint)
-        self.play_hint.setText("试听编辑效果" if self.dirty() else "原音播放" if self.info else "打开文件后自动播放")
+        self.play_hint.setText("停止后自动保存 WAV 并进入编辑" if recording else
+                               "试听编辑效果" if self.dirty() else "原音播放" if self.info else "打开文件后自动播放")
 
     def set_editing(self, editing):
         if self.info is None or self.busy:
@@ -655,7 +740,7 @@ class MainWindow(QMainWindow):
             self.seek(self.edit.start)
 
     def position_changed(self, milliseconds):
-        if not self.info:
+        if not self.info or self.recording:
             return
         absolute = milliseconds / 1000 + (self.edit.start if self.using_preview else 0)
         self.wave.set_position(absolute)
@@ -751,13 +836,17 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.info:
+        if self.info and not self.recording:
             self.filename.setText(self.filename.fontMetrics().elidedText(
                 self.info.original_path.name, Qt.TextElideMode.ElideMiddle, self.width() - 270))
 
     def closeEvent(self, event: QCloseEvent):
         if self.closed:
             event.accept()
+            return
+        if self.recording:
+            self.toggle_recording()
+            event.ignore()
             return
         if self.busy:
             self.status.setText("正在处理音频，请完成后再关闭")

@@ -16,7 +16,7 @@ namespace AudioCut
         readonly Style ui = new Style();
         readonly ToolTip hints = new ToolTip();
         readonly Timer timer = new Timer { Interval = 30 };
-        readonly ActionButton theme, open, save, minimize, maximize, close, mode, back, play, reset;
+        readonly ActionButton theme, open, record, save, minimize, maximize, close, mode, back, play, reset;
         AudioFile file;
         Edit edit, saved;
         WaveOutEvent output;
@@ -49,6 +49,7 @@ namespace AudioCut
                 theme.Symbol = ui.Dark ? "sun" : "moon"; Invalidate(true);
             });
             open = Button("open", "打开音频", "打开音频  Ctrl+O", delegate { Browse(); });
+            record = Button("record", "内录", "录制系统声音，不使用麦克风  Ctrl+R", delegate { ToggleRecording(); });
             save = Button("save", "保存", "保存音频  Ctrl+S", delegate { SaveAudio(); });
             save.Primary = true;
             minimize = Button("min", "", "最小化", delegate { WindowState = FormWindowState.Minimized; });
@@ -64,6 +65,7 @@ namespace AudioCut
             });
             reset.Flat = true;
             timer.Tick += delegate {
+                if (recording != null) { UpdateRecording(); return; }
                 if (output == null) return;
                 position = CurrentPosition();
                 if (output.PlaybackState == PlaybackState.Stopped) { position = edit.End; Stop(); }
@@ -79,6 +81,7 @@ namespace AudioCut
             };
             Shown += delegate { if (!String.IsNullOrWhiteSpace(path)) LoadAudio(path); };
             FormClosing += delegate(object sender, FormClosingEventArgs e) {
+                if (recording != null) { e.Cancel = true; EndRecording(); return; }
                 if (busy || !CanDiscard()) { e.Cancel = true; return; }
                 Stop();
                 timer.Dispose(); hints.Dispose();
@@ -106,8 +109,9 @@ namespace AudioCut
         void LayoutButtons()
         {
             if (reset == null || WindowState == FormWindowState.Minimized) return;
-            Place(theme,W-410,24,40,40);
-            Place(open,W-360,25,104,38);
+            Place(theme,W-498,24,40,40);
+            Place(open,W-448,25,104,38);
+            Place(record,W-334,25,78,38);
             Place(save,W-246,25,78,38);
             Place(minimize,W-152,24,40,40);
             Place(maximize,W-110,24,40,40);
@@ -164,6 +168,11 @@ namespace AudioCut
                 return true;
             }
             if (key == (Keys.Control | Keys.O)) { Browse(); return true; }
+            if (key == (Keys.Control | Keys.R))
+            {
+                if ((msg.LParam.ToInt64() & (1L << 30)) == 0) ToggleRecording();
+                return true;
+            }
             if (key == Keys.F1)
             {
                 using (var dlg = new Form { Text = "AudioCut · 第三方组件和许可", StartPosition = FormStartPosition.CenterParent,
@@ -194,10 +203,15 @@ namespace AudioCut
         void UpdateState()
         {
             open.Enabled = !busy;
+            record.Enabled = !busy || (recording != null && !recording.Stopping);
+            record.Text = recording == null ? "内录" : "停止";
+            record.Symbol = recording == null ? "record" : "stop";
+            record.AccessibleName = recording == null ? "录制系统声音，不使用麦克风  Ctrl+R" : "停止并保存内录  Ctrl+R";
+            hints.SetToolTip(record, record.AccessibleName);
             play.Enabled = mode.Enabled = back.Enabled = save.Enabled = file != null && !busy;
             mode.Primary = editing;
             play.Symbol = output == null ? "play" : "pause";
-            reset.Visible = editing;
+            reset.Visible = editing && recording == null;
             reset.Enabled = !busy;
             Invalidate(true);
         }
@@ -229,6 +243,17 @@ namespace AudioCut
             MessageBox.Show(this, detail, "AudioCut · " + title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
+        void SetFile(AudioFile next, bool recorded)
+        {
+            if (file != null) file.Dispose();
+            file = next;
+            Text = Path.GetFileName(file.Source) + "  ·  AudioCut";
+            edit = saved = new Edit(file.Frames);
+            editing = recorded;
+            position = 0;
+            message = recorded ? "原始录音已保存到  " + file.Source : "点击波形跳转，点击剪刀开始编辑";
+        }
+
         async void LoadAudio(string path)
         {
             if (busy || !CanDiscard()) return;
@@ -238,14 +263,7 @@ namespace AudioCut
             UpdateState();
             try
             {
-                AudioFile next = await Task.Run(() => AudioFile.Open(path));
-                if (file != null) file.Dispose();
-                file = next;
-                Text = Path.GetFileName(file.Source) + "  ·  AudioCut";
-                edit = saved = new Edit(file.Frames);
-                editing = false;
-                position = 0;
-                message = "点击波形跳转，点击剪刀开始编辑";
+                SetFile(await Task.Run(() => AudioFile.Open(path)),false);
             }
             catch (Exception ex) { Error("打开失败",ex); return; }
             finally { busy = false; UpdateState(); }

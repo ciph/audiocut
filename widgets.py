@@ -75,6 +75,7 @@ class Waveform(QWidget):
         super().__init__(parent)
         self.info = None
         self.peaks = []
+        self.live = None
         self.edit = None
         self.editing = False
         self.position = 0.0
@@ -139,6 +140,23 @@ class Waveform(QWidget):
         painter.setPen(QPen(QColor(COLORS["border"]), 1))
         painter.setBrush(QColor(COLORS["surface"]))
         painter.drawRoundedRect(bounds, 14, 14)
+        if self.live is not None:
+            plot = self._plot()
+            painter.setPen(QColor(COLORS["muted"]))
+            painter.drawText(QRectF(28, 13, plot.width(), 22), Qt.AlignmentFlag.AlignLeft, "系统输出")
+            painter.drawText(QRectF(28, plot.bottom()+12, plot.width(), 22),
+                             Qt.AlignmentFlag.AlignLeft, "音乐\\AudioCut\\Recordings")
+            pen = QPen(QColor(COLORS["accent"]), 1.7)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            levels = list(self.live)
+            mid = plot.center().y()
+            for i in range(int(plot.width() / 3)):
+                x = plot.right() - (i + .5) * 3
+                level = levels[-1-i] if i < len(levels) else 0
+                h = max(1, math.sqrt(level) * plot.height() * .44)
+                painter.drawLine(QPointF(x, mid-h), QPointF(x, mid+h))
+            return
         if not self.info:
             self._paint_empty(painter)
             return

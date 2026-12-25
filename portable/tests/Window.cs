@@ -206,6 +206,7 @@ namespace AudioCut
             reset.PerformClick();
             Require(edit.Equals(new Edit(file.Frames)), "reset");
             Console.WriteLine("PASS autoplay, position, pause, edit, handles, preview, themes, save, reset");
+            await ExerciseRecording();
         }
     }
 }
